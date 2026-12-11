@@ -43,7 +43,43 @@ delete-first, the still-valid MFA session is used to recover) — never a lockou
   - `iam:CreateAccessKey`, `iam:UpdateAccessKey`, `iam:DeleteAccessKey`
     (gated on `aws:MultiFactorAuthPresent`)
 
-Example self-service policy: `SelfManageAccessKeysMFA`.
+Example **customer-managed** policy (not an AWS managed policy — create it yourself
+and attach it to the users/group that self-rotate). Replace `<ACCOUNT_ID>`; the
+`${aws:username}` variable scopes each user to their own keys:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SelfReadKeysAndSimulate",
+      "Effect": "Allow",
+      "Action": [
+        "iam:ListAccessKeys",
+        "iam:GetAccessKeyLastUsed",
+        "iam:ListMFADevices",
+        "iam:SimulatePrincipalPolicy"
+      ],
+      "Resource": "arn:aws:iam::<ACCOUNT_ID>:user/${aws:username}"
+    },
+    {
+      "Sid": "SelfRotateKeysWithMFA",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateAccessKey",
+        "iam:UpdateAccessKey",
+        "iam:DeleteAccessKey"
+      ],
+      "Resource": "arn:aws:iam::<ACCOUNT_ID>:user/${aws:username}",
+      "Condition": { "BoolIfExists": { "aws:MultiFactorAuthPresent": "true" } }
+    }
+  ]
+}
+```
+
+Read actions are ungated; the mutating actions require an MFA-authenticated session.
+Use `Bool` instead of `BoolIfExists` for a hard deny of any non-MFA session.
+`${aws:username}` resolves only for IAM users (not assumed roles / SSO).
 
 ## Notes
 
