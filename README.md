@@ -1,0 +1,52 @@
+# aws-credential-rotation
+
+Self-service AWS IAM access-key rotation, MFA-gated. A user runs the script to
+replace their own access key: it validates MFA, confirms the rotation is actually
+MFA-enforced, creates a new key, installs it into `~/.aws/credentials`, verifies it
+works, then deactivates and deletes the old one — failing safe so you're never
+locked out.
+
+## Usage
+
+```bash
+./rotate_access_key.sh [--dry-run] [--replace] [aws-profile]
+```
+
+- `--dry-run` — validate everything read-only (profile, IAM user, MFA device, MFA
+  code → acquires a real MFA session, 2-key limit) but change nothing.
+- `--replace` — if already at the 2-key AWS limit, free a slot instead of aborting:
+  delete an Inactive key if one exists, else delete the current profile key first
+  (delete-first; gives up the create-then-verify safety window).
+- `aws-profile` — the `~/.aws/credentials` profile to rotate (default: `default`).
+
+## How it works (safe ordering)
+
+1. Reads the profile's current key + IAM user; looks up the MFA device.
+2. Prompts for the MFA code → short-lived MFA session (`sts get-session-token`).
+3. Confirms MFA is enforced for `iam:CreateAccessKey` via `SimulatePrincipalPolicy`
+   (exits if the policy would allow key creation without MFA).
+4. Creates the new key, backs up `~/.aws/credentials`, installs the new key.
+5. Verifies the new key (with retry for IAM propagation).
+6. Only then deactivates + deletes the old key.
+
+If the new key fails to verify, the old key is left active (or, with `--replace`
+delete-first, the still-valid MFA session is used to recover) — never a lockout.
+
+## Prerequisites
+
+- `aws` CLI v2 and `jq`.
+- An enrolled MFA device on the IAM user.
+- The caller's IAM policy must grant (scoped to the caller, e.g. via
+  `${aws:username}`), with the mutations MFA-conditioned:
+  - `iam:ListAccessKeys`, `iam:GetAccessKeyLastUsed`, `iam:ListMFADevices`,
+    `iam:SimulatePrincipalPolicy` (read; ungated)
+  - `iam:CreateAccessKey`, `iam:UpdateAccessKey`, `iam:DeleteAccessKey`
+    (gated on `aws:MultiFactorAuthPresent`)
+
+Example self-service policy: `StatfishSelfManageAccessKeysMFA`.
+
+## Notes
+
+- IAM allows a hard max of **2 access keys per user** — hence `--replace`.
+- The secret access key is shown by AWS only once (at creation); the script writes
+  it straight into the credentials file and never logs it.
