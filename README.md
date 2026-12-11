@@ -1,10 +1,28 @@
-# aws-credential-rotation
+# rotate-access-key
 
 Self-service AWS IAM access-key rotation, MFA-gated. A user runs the script to
 replace their own access key: it validates MFA, confirms the rotation is actually
 MFA-enforced, creates a new key, installs it into `~/.aws/credentials`, verifies it
 works, then deactivates and deletes the old one — failing safe so you're never
 locked out.
+
+## Install
+
+Single self-contained Bash script. Pick one:
+
+```bash
+# A) Download just the script onto your PATH
+curl -fsSL https://raw.githubusercontent.com/stainlessai/rotate-access-key/main/rotate_access_key.sh \
+  -o ~/bin/rotate-access-key        # or /usr/local/bin/rotate-access-key
+chmod +x ~/bin/rotate-access-key
+
+# B) Clone the repo and run in place
+git clone https://github.com/stainlessai/rotate-access-key.git
+cd rotate-access-key && chmod +x rotate_access_key.sh
+```
+
+Requires `aws` CLI v2 and `jq` (`brew install awscli jq` on macOS). Confirm what
+you downloaded before running it — it manages live credentials.
 
 ## Usage
 
