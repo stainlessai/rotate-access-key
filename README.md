@@ -100,6 +100,17 @@ and attach it to the users/group that self-rotate). Replace `<ACCOUNT_ID>`; the
       ],
       "Resource": "arn:aws:iam::<ACCOUNT_ID>:user/${aws:username}",
       "Condition": { "BoolIfExists": { "aws:MultiFactorAuthPresent": "true" } }
+    },
+    {
+      "Sid": "DenyKeyRotationWithoutMFA",
+      "Effect": "Deny",
+      "Action": [
+        "iam:CreateAccessKey",
+        "iam:UpdateAccessKey",
+        "iam:DeleteAccessKey"
+      ],
+      "Resource": "arn:aws:iam::<ACCOUNT_ID>:user/${aws:username}",
+      "Condition": { "BoolIfExists": { "aws:MultiFactorAuthPresent": "false" } }
     }
   ]
 }
@@ -108,7 +119,14 @@ and attach it to the users/group that self-rotate). Replace `<ACCOUNT_ID>`; the
 MFA setup (`SelfSetupMFA`) is **ungated** — you can't require an MFA session to create
 your first MFA device (bootstrap). `CreateVirtualMFADevice` uses `Resource: "*"` because
 the device name need not match the username; `EnableMFADevice`/`ResyncMFADevice` associate
-it with the user. Read actions are ungated; key rotation requires an MFA-authenticated session.
+it with the user.
+
+The **explicit `Deny`** is what actually *enforces* MFA: an Allow (even a conditional
+one) can't override a broad Allow from another attached policy (e.g. an admin policy that
+already permits `iam:CreateAccessKey`), but a Deny always wins. Without it, a user with
+admin rights can create keys without MFA, and the rotation script's `SimulatePrincipalPolicy`
+check will (correctly) refuse to proceed. Scope it to the user's own keys so it doesn't
+constrain their other duties.
 Use `Bool` instead of `BoolIfExists` for a hard deny of any non-MFA session.
 `${aws:username}` resolves only for IAM users (not assumed roles / SSO).
 
