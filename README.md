@@ -81,6 +81,16 @@ and attach it to the users/group that self-rotate). Replace `<ACCOUNT_ID>`; the
       "Resource": "arn:aws:iam::<ACCOUNT_ID>:user/${aws:username}"
     },
     {
+      "Sid": "SelfSetupMFA",
+      "Effect": "Allow",
+      "Action": [
+        "iam:CreateVirtualMFADevice",
+        "iam:EnableMFADevice",
+        "iam:ResyncMFADevice"
+      ],
+      "Resource": "*"
+    },
+    {
       "Sid": "SelfRotateKeysWithMFA",
       "Effect": "Allow",
       "Action": [
@@ -95,7 +105,10 @@ and attach it to the users/group that self-rotate). Replace `<ACCOUNT_ID>`; the
 }
 ```
 
-Read actions are ungated; the mutating actions require an MFA-authenticated session.
+MFA setup (`SelfSetupMFA`) is **ungated** — you can't require an MFA session to create
+your first MFA device (bootstrap). `CreateVirtualMFADevice` uses `Resource: "*"` because
+the device name need not match the username; `EnableMFADevice`/`ResyncMFADevice` associate
+it with the user. Read actions are ungated; key rotation requires an MFA-authenticated session.
 Use `Bool` instead of `BoolIfExists` for a hard deny of any non-MFA session.
 `${aws:username}` resolves only for IAM users (not assumed roles / SSO).
 
