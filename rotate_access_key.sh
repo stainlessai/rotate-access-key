@@ -40,12 +40,47 @@ need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
 need aws
 need jq
 
+_backup_creds() {
+  [ -f "$CRED_FILE" ] || return 0
+  local b="${CRED_FILE}.bak.$(date +%Y%m%d%H%M%S)"
+  cp "$CRED_FILE" "$b" && chmod 600 "$b" && echo ">> Backed up credentials to $b"
+}
+
+# Remove any aws_session_token line from the [PROFILE] section of the creds file.
+# A lingering token (from a prior MFA session or a failed run) gets used to sign
+# requests and overrides the profile's real key — so we delete the line, not blank it.
+_strip_session_token() {
+  local prof="$1" f="$CRED_FILE" tmp
+  [ -f "$f" ] || return 0
+  tmp="$(mktemp)"
+  awk -v p="[$prof]" '
+    /^\[/ { insec = ($0 == p) }
+    insec && $0 ~ /^[[:space:]]*aws_session_token[[:space:]]*=/ { next }
+    { print }
+  ' "$f" > "$tmp" && cat "$tmp" > "$f"
+  rm -f "$tmp"
+  chmod 600 "$f" 2>/dev/null || true
+}
+
 [ "$DRY_RUN" -eq 1 ] && echo ">> DRY RUN — validating only, nothing will be changed."
 echo ">> Rotating access key for profile: $PROFILE"
 
 # --- Identify the current (old) key and the caller ----------------------------
 OLD_KEY="$(aws configure get aws_access_key_id --profile "$PROFILE" 2>/dev/null || true)"
 [ -n "$OLD_KEY" ] || die "no aws_access_key_id configured for profile '$PROFILE'"
+
+# A stale aws_session_token in the profile will be used to sign the calls below and
+# override the real key — clear it up front (it is never valid for this flow).
+STALE_TOKEN="$(aws configure get aws_session_token --profile "$PROFILE" 2>/dev/null || true)"
+if [ -n "$STALE_TOKEN" ]; then
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo ">> WARNING: profile '$PROFILE' has a stale aws_session_token — remove it before a real run (it can break signing)."
+  else
+    echo ">> Clearing stale aws_session_token from profile '$PROFILE'..."
+    _backup_creds
+    _strip_session_token "$PROFILE"
+  fi
+fi
 
 CALLER_ARN="$(aws sts get-caller-identity --profile "$PROFILE" --query Arn --output text)"
 case "$CALLER_ARN" in
@@ -163,23 +198,20 @@ NEW_SECRET="$(jq -r .AccessKey.SecretAccessKey <<<"$NEW_JSON")"
 echo ">> New key: $NEW_KEY"
 
 # --- Back up and install the new creds ---------------------------------------
-if [ -f "$CRED_FILE" ]; then
-  BACKUP="${CRED_FILE}.bak.$(date +%Y%m%d%H%M%S)"
-  cp "$CRED_FILE" "$BACKUP"
-  chmod 600 "$BACKUP"
-  echo ">> Backed up credentials to $BACKUP"
-fi
+_backup_creds
 aws configure set aws_access_key_id     "$NEW_KEY"    --profile "$PROFILE"
 aws configure set aws_secret_access_key "$NEW_SECRET" --profile "$PROFILE"
-# Ensure no stale session token lingers in the profile.
-aws configure set aws_session_token "" --profile "$PROFILE" 2>/dev/null || true
+# Remove (not blank) any session-token line so it can't override the new key.
+_strip_session_token "$PROFILE"
 echo ">> Installed new key into profile '$PROFILE'."
 
 # --- Verify the new key works (eventual consistency: retry) -------------------
+# Run WITHOUT the exported MFA-session creds so this truly tests the profile's new key.
 echo ">> Verifying new key..."
 OK=""
 for i in 1 2 3 4 5; do
-  if aws sts get-caller-identity --profile "$PROFILE" >/dev/null 2>&1; then OK=1; break; fi
+  if env -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN \
+       aws sts get-caller-identity --profile "$PROFILE" >/dev/null 2>&1; then OK=1; break; fi
   sleep 2
 done
 if [ -z "$OK" ]; then
