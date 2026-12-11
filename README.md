@@ -43,7 +43,7 @@ delete-first, the still-valid MFA session is used to recover) — never a lockou
   - `iam:CreateAccessKey`, `iam:UpdateAccessKey`, `iam:DeleteAccessKey`
     (gated on `aws:MultiFactorAuthPresent`)
 
-Example self-service policy: `StatfishSelfManageAccessKeysMFA`.
+Example self-service policy: `SelfManageAccessKeysMFA`.
 
 ## Notes
 

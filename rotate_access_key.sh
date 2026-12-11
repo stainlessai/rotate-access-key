@@ -4,7 +4,7 @@
 #
 # Flow: prompt MFA code -> get an MFA session -> create a new key ->
 # install it into ~/.aws/credentials -> verify it works -> deactivate &
-# delete the old key. Requires the StatfishSelfManageAccessKeysMFA policy
+# delete the old key. Requires the SelfManageAccessKeysMFA policy
 # (iam:ListAccessKeys/CreateAccessKey/UpdateAccessKey/DeleteAccessKey on the
 # caller) plus iam:ListMFADevices, and iam:SimulatePrincipalPolicy for the
 # MFA-enforcement check. All IAM mutations run under the MFA session.
